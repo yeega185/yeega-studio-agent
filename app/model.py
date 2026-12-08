@@ -23,7 +23,7 @@
 # # 5. 印出模型的回答
 # print(data["message"]["content"])
 import requests
-from tools import LOOKUP_TOOL
+from app.tools import LOOKUP_TOOL
 
 def chat(messages):                                  
     url = "http://localhost:11434/api/chat"          

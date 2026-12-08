@@ -78,14 +78,36 @@ flowchart LR
 
 ## 專案結構
 
-| 檔案 | 內容 |
-|---|---|
-| `projects.py` | 網站作品資料（名稱、類別、狀態、說明、標籤、連結） |
-| `ingest.py` | 用 GitHub API 抓 README、清理、依標題切片 |
-| `embedding.py` | 文字轉向量、相似度計算 |
-| `model.py` | 呼叫 LLM（目前為本機 Ollama） |
-| `tools.py` | 提供給 LLM 的工具與工具說明 |
-| `agent.py` | Agent 主流程（重寫中） |
+```
+yeega-studio-agent/
+├── app/               Agent 本體
+│   ├── agent.py         主流程（重寫中）
+│   ├── model.py         呼叫 LLM（目前為本機 Ollama）
+│   └── tools.py         提供給 LLM 的工具與工具說明
+├── rag/               匯入與搜尋
+│   ├── ingest.py        用 GitHub API 抓 README、清理、依標題切片
+│   └── embedding.py     文字轉向量、相似度計算
+├── data/              資料
+│   └── projects.py      網站作品資料（名稱、類別、狀態、說明、標籤、連結）
+└── docs/              文件
+```
+
+## 本機執行
+
+需要 Python 3 與 [Ollama](https://ollama.com)，並先下載模型：
+
+```
+ollama pull qwen3:4b-instruct
+ollama pull qwen3-embedding:0.6b
+python3 -m pip install requests
+```
+
+在專案最外層執行（`-m` 讓 Python 從專案最外層找各資料夾的程式）：
+
+```
+python3 -m rag.ingest       # 抓 README 並切片
+python3 -m rag.embedding    # 測試語意相似度
+```
 
 ## 資料來源
 

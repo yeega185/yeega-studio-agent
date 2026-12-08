@@ -9,12 +9,8 @@ __pycache__/
 # Mac 系統檔
 .DS_Store
 
-# 測試時 curl 的輸出
-answer.json
-
-# 內部紀錄（開發紀錄、學習筆記）只留在本機，不進 repo
+# 內部紀錄（開發紀錄、學習筆記）
 notes/
 
-# 練習檔：不給面試官看的不上傳
-agent_old.py
-check.py
+# 本機練習檔
+practice/
