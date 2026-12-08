@@ -1,0 +1,20 @@
+# Python 自動產生的暫存檔
+__pycache__/
+*.pyc
+
+# API Key 等機密設定，絕對不能上傳
+.env
+.env.*
+
+# Mac 系統檔
+.DS_Store
+
+# 測試時 curl 的輸出
+answer.json
+
+# 內部紀錄（開發紀錄、學習筆記）只留在本機，不進 repo
+notes/
+
+# 練習檔：不給面試官看的不上傳
+agent_old.py
+check.py
