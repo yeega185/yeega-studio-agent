@@ -2,7 +2,7 @@
 
 Yeega Studio 作品集網站的作品查詢 Agent。訪客用一句話描述需求，Agent 透過語意搜尋（RAG）從網站作品與 GitHub README 中找出相關內容，回答並附上作品連結。
 
-> 🚧 開發中：本機版本已可運作，正在準備上線。
+> ✅ 已上線：[yeegastudio.com/agent/](https://yeegastudio.com/agent/)
 
 ---
 
@@ -25,7 +25,8 @@ flowchart LR
         C --> D[切片<br/>依 ## 標題] --> E[Embedding] --> F[(index.json)]
     end
     subgraph 查詢["查詢（每次提問）"]
-        Q[訪客問題] --> API[FastAPI<br/>/api/ask]
+        Q[訪客問題<br/>Turnstile 真人驗證] --> W[Cloudflare Worker<br/>api.yeegastudio.com<br/>加上暗號 header]
+        W --> API[FastAPI on Cloud Run<br/>/api/ask]
         API --> L[LLM Agent]
         L -- 描述需求／問細節 --> S[search_projects<br/>語意搜尋＋門檻]
         L -- 問某類有哪些作品 --> G[list_projects<br/>依分類列出]
@@ -50,7 +51,8 @@ flowchart LR
 | 訪客描述需求，模型卻呼叫「依分類列出」工具 | 小模型在兩個工具間選錯 | 工具說明寫明使用時機；附上的連結只保留回答中真的有提到的作品 |
 | 換成 OpenAI embedding 後，原本的及格線 0.45 會擋掉相關作品（TripTab 只有 0.45） | 不同 embedding 模型的分數分布不同：OpenAI 相關 0.45～0.67、不相關 0.21～0.27，本機模型相關 0.49～0.76、不相關 0.37～0.42 | 門檻依模型各自校準（OpenAI：及格線 0.40、作品差距 0.07）；搜尋資料也依模型分檔，向量不混用 |
 | 想讓 Cloudflare 轉送到 Cloud Run 時加上暗號 header，但 DNS 直接指向 run.app 行不通 | Cloud Run 依主機名稱分辨服務；Cloudflare 免費方案不能改寫轉送的主機名稱（官方文件：企業版才有） | 改用 Cloudflare Worker 接 `api.yeegastudio.com`，由 Worker 呼叫 run.app 並加上暗號；Cloud Run 沒有暗號一律回 403 |
-| Turnstile 真人驗證的 token 只能驗證一次、5 分鐘內有效，聊天會連續送很多則訊息 | 官方規定 token 單次使用，重複使用會回 `timeout-or-duplicate` | 點送出時才執行驗證、每則訊息取新 token，用完就 reset；本機用官方測試金鑰連問兩題確認可行 |
+| Turnstile 真人驗證的 token 只能驗證一次、5 分鐘內有效，聊天會連續送很多則訊息 | 官方規定 token 單次使用，重複使用會回 `timeout-or-duplicate` | 每則訊息用一個新 token：用完就 reset，在背景為下一題重新驗證；本機用官方測試金鑰連問兩題確認可行 |
+| 上線後第一次提問畫面顯示 43.7 秒，但 Cloud Run 記錄這個請求只花 8.9 秒 | 原本按下送出才開始真人驗證，計時也從按下送出開始，驗證時間被算進回答時間 | 改成進頁面先蓋遮罩、完成驗證才能提問，送出時直接用準備好的 token → 正式網址實測 5.6 秒 |
 
 **其他設計**
 
@@ -106,8 +108,8 @@ flowchart LR
 | Vector Search | 餘弦相似度＋及格線＋作品相對門檻（自行實作） | ✅ |
 | Agent Evaluation | 17 題自動評估（附上的作品、回答關鍵內容、不可出現網址） | 🔄 |
 | Logging | 每次請求記錄耗時、工具、來源作品 | 🔄 |
-| Security／Guardrails | 輸入長度、每 IP 每分鐘次數、每日總量、CORS 白名單 | 🔄 |
-| Git／Deployment | 後端預計部署於 Google Cloud Run，網站在 Cloudflare Pages | 🔄 |
+| Security／Guardrails | 輸入長度、每 IP 每分鐘次數、每日總量、CORS 白名單、Turnstile 真人驗證（伺服器端 Siteverify）、只接受 Worker 轉送（暗號 header，直連 Cloud Run 一律 403） | 🔄 |
+| Git／Deployment | 後端部署於 Google Cloud Run（金鑰放 Secret Manager），經 Cloudflare Worker（`api.yeegastudio.com`）轉送；網站在 Cloudflare Pages | ✅ |
 | SQLite | 儲存向量與請求紀錄 | ⏳ |
 | Pytest | 測試工具、搜尋與 API | ⏳ |
 | MCP | 把工具包成 MCP Server | ⏳ |
@@ -119,7 +121,7 @@ flowchart LR
 ```
 yeega-studio-agent/
 ├── app/               Agent 本體
-│   ├── main.py          FastAPI：/api/ask、使用次數限制、CORS
+│   ├── main.py          FastAPI：/api/ask、暗號檢查、Turnstile 驗證、使用次數限制、CORS
 │   ├── agent.py         Agent Loop 與 system 規則
 │   ├── tools.py         兩個工具的說明書、Pydantic 參數驗證、Tool Executor
 │   └── model.py         呼叫 LLM：本機 Ollama／OpenAI Responses API，依供應商管理對話格式
@@ -131,6 +133,7 @@ yeega-studio-agent/
 │   └── projects.py      網站作品資料
 ├── eval/              評估題庫與執行腳本
 ├── web/               聊天頁（本機測試用；正式頁面在 yeegastudio.com/agent/）
+├── worker/            Cloudflare Worker：api.yeegastudio.com → Cloud Run，加上暗號 header
 ├── Dockerfile         Cloud Run 映像檔
 ├── .gcloudignore      部署時排除的檔案
 └── requirements.txt
