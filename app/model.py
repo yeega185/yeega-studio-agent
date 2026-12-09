@@ -1,38 +1,26 @@
-# import requests
-# response = requests.get("http://localhost:11434")
-# print(response.status_code)
-# print(response.text)
-# # 1. 要送到哪個網址
-# url = "http://localhost:11434/api/chat"
+"""呼叫 LLM。目前使用本機 Ollama；模型與網址可用環境變數切換：
+    OLLAMA_URL  預設 http://localhost:11434
+    LLM_MODEL   預設 qwen3:4b-instruct
+"""
+import os
 
-# # 2. 要送的內容（照 curl 指令 -d 後面的 JSON 抄）
-# payload = {
-#     "model": "qwen3:4b-instruct",
-#     "messages": [{"role": "user", "content": "用一句繁體中文自我介紹"}],
-#     "stream": False,
-# }
-
-# # 3. 送出請求，最多等 60 秒
-# response = requests.post(url, json=payload, timeout=60)
-# print(response.text)
-# # 4. 把回傳的 JSON 轉成 Python 字典
-# data = response.json()
-
-# print(type(response.text))
-# print(type(data))
-# # 5. 印出模型的回答
-# print(data["message"]["content"])
 import requests
-from app.tools import LOOKUP_TOOL
 
-def chat(messages):                                  
-    url = "http://localhost:11434/api/chat"          
-    payload = {                                     
-        "model": "qwen3:4b-instruct",
-        "messages": messages,                       
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
+LLM_MODEL = os.environ.get("LLM_MODEL", "qwen3:4b-instruct")
+TIMEOUT_SECONDS = 60
+
+
+def chat(messages, tools=None):
+    """送出整串對話，回傳模型這一輪的訊息（可能是回答，也可能是要求呼叫工具）。"""
+    payload = {
+        "model": LLM_MODEL,
+        "messages": messages,
         "stream": False,
-        "tools": [LOOKUP_TOOL]
+        "options": {"temperature": 0.3},  # 降低隨機性，讓同一個問題的回答比較穩定
     }
-    response = requests.post(url, json=payload, timeout=60)   
-    data = response.json()                           
-    return data["message"]                           
+    if tools:
+        payload["tools"] = tools
+    response = requests.post(f"{OLLAMA_URL}/api/chat", json=payload, timeout=TIMEOUT_SECONDS)
+    response.raise_for_status()
+    return response.json()["message"]
