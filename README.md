@@ -51,8 +51,9 @@ flowchart LR
 | 訪客描述需求，模型卻呼叫「依分類列出」工具 | 小模型在兩個工具間選錯 | 工具說明寫明使用時機；附上的連結只保留回答中真的有提到的作品 |
 | 換成 OpenAI embedding 後，原本的及格線 0.45 會擋掉相關作品（TripTab 只有 0.45） | 不同 embedding 模型的分數分布不同：OpenAI 相關 0.45～0.67、不相關 0.21～0.27，本機模型相關 0.49～0.76、不相關 0.37～0.42 | 門檻依模型各自校準（OpenAI：及格線 0.40、作品差距 0.07）；搜尋資料也依模型分檔，向量不混用 |
 | 想讓 Cloudflare 轉送到 Cloud Run 時加上暗號 header，但 DNS 直接指向 run.app 行不通 | Cloud Run 依主機名稱分辨服務；Cloudflare 免費方案不能改寫轉送的主機名稱（官方文件：企業版才有） | 改用 Cloudflare Worker 接 `api.yeegastudio.com`，由 Worker 呼叫 run.app 並加上暗號；Cloud Run 沒有暗號一律回 403 |
-| Turnstile 真人驗證的 token 只能驗證一次、5 分鐘內有效，聊天會連續送很多則訊息 | 官方規定 token 單次使用，重複使用會回 `timeout-or-duplicate` | 每則訊息用一個新 token：用完就 reset，在背景為下一題重新驗證；本機用官方測試金鑰連問兩題確認可行 |
+| Turnstile 真人驗證的 token 只能驗證一次、5 分鐘內有效，聊天會連續送很多則訊息 | 官方規定 token 單次使用，重複使用會回 `timeout-or-duplicate` | 每則訊息用一個新 token：用完就 reset，在背景為下一題重新驗證；本機用官方測試金鑰連問兩題確認可行（後來改成通行證，見下面「每題都要勾選」那列） |
 | 上線後第一次提問畫面顯示 43.7 秒，但 Cloud Run 記錄這個請求只花 8.9 秒 | 原本按下送出才開始真人驗證，計時也從按下送出開始，驗證時間被算進回答時間 | 改成進頁面先蓋遮罩、完成驗證才能提問，送出時直接用準備好的 token → 正式網址實測 5.6 秒 |
+| 每題都要一個新 token，被 Cloudflare 判定可疑的訪客（VPN、隱私設定嚴格的瀏覽器等）會變成每問一題就要勾選一次 | token 單次使用，加上「每題都驗證」的設計 | 第一次通過驗證後，後端發「通行證」（HMAC 簽章、綁訪客 IP、不用存狀態），之後帶通行證即可；每次回答換新，閒置 3 分鐘才重新驗證。本機測試：竄改、換 IP、過期都會被擋，第二題起不用再驗證 |
 
 **其他設計**
 
@@ -108,7 +109,7 @@ flowchart LR
 | Vector Search | 餘弦相似度＋及格線＋作品相對門檻（自行實作） | ✅ |
 | Agent Evaluation | 17 題自動評估（附上的作品、回答關鍵內容、不可出現網址） | 🔄 |
 | Logging | 每次請求記錄耗時、工具、來源作品 | 🔄 |
-| Security／Guardrails | 輸入長度、每 IP 每分鐘次數、每日總量、CORS 白名單、Turnstile 真人驗證（伺服器端 Siteverify）、只接受 Worker 轉送（暗號 header，直連 Cloud Run 一律 403） | 🔄 |
+| Security／Guardrails | 輸入長度、每 IP 每分鐘次數、每日總量、CORS 白名單、Turnstile 真人驗證（伺服器端 Siteverify）＋通行證（閒置 3 分鐘才重新驗證）、只接受 Worker 轉送（暗號 header，直連 Cloud Run 一律 403） | 🔄 |
 | Git／Deployment | 後端部署於 Google Cloud Run（金鑰放 Secret Manager），經 Cloudflare Worker（`api.yeegastudio.com`）轉送；網站在 Cloudflare Pages | ✅ |
 | SQLite | 儲存向量與請求紀錄 | ⏳ |
 | Pytest | 測試工具、搜尋與 API | ⏳ |

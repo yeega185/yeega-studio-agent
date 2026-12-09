@@ -4,15 +4,23 @@
 環境變數：
     ALLOWED_ORIGINS     允許呼叫的網站，逗號分隔（預設 yeegastudio.com 與本機）
     RATE_PER_MINUTE     每個 IP 每分鐘最多幾次（預設 5）
-    DAILY_LIMIT         全站每天最多幾次（預設 300），保護 LLM 費用
+    DAILY_LIMIT         全站每天最多幾題（預設 150），保護 LLM 費用
+                        注意：計數存在記憶體，伺服器重啟會歸零、多台各算各的，是軟性上限；硬上限靠 OpenAI／Cloud Run 支出上限
     PROXY_SECRET        暗號：有設定時，只接受 Cloudflare Worker 轉送過來（帶 X-Proxy-Secret）的請求
-    TURNSTILE_SECRET    Turnstile 伺服器金鑰：有設定時，每次提問都要附上真人驗證的 token
+    TURNSTILE_SECRET    Turnstile 伺服器金鑰：有設定時，提問前要通過真人驗證
     TURNSTILE_HOSTNAME  選填：驗證結果的網域必須是這個（正式環境填 yeegastudio.com）
-    本機開發三個都不設定，就跟原本一樣可以直接測試。
+    PASS_TTL_SECONDS    通行證有效秒數（預設 180）：閒置超過這段時間才要重新做真人驗證
+    本機開發 PROXY_SECRET／TURNSTILE_SECRET 都不設定，就跟原本一樣可以直接測試。
+
+真人驗證與通行證：
+    Turnstile token 只能用一次 → 若每題都驗證，被 Cloudflare 判定可疑的訪客會每題都要勾選。
+    改成：第一次用 Turnstile token 驗證 → 回答時附上「通行證」（HMAC 簽章、綁訪客 IP、180 秒有效）
+    → 之後的提問帶通行證即可，每次回答都換一張新的（從最後一次提問重新計時）→ 閒置超過 180 秒才重新驗證。
 
 上線後的請求路徑：
     瀏覽器 → api.yeegastudio.com（Cloudflare Worker，加上暗號與訪客 IP）→ Cloud Run（這支程式）
 """
+import hashlib
 import hmac
 import logging
 import os
@@ -37,11 +45,14 @@ ALLOWED_ORIGINS = os.environ.get(
     "https://yeegastudio.com,https://www.yeegastudio.com,http://127.0.0.1:8000,http://localhost:8000",
 ).split(",")
 RATE_PER_MINUTE = int(os.environ.get("RATE_PER_MINUTE", "5"))
-DAILY_LIMIT = int(os.environ.get("DAILY_LIMIT", "300"))
+DAILY_LIMIT = int(os.environ.get("DAILY_LIMIT", "150"))
 PROXY_SECRET = os.environ.get("PROXY_SECRET", "").strip()
 TURNSTILE_SECRET = os.environ.get("TURNSTILE_SECRET", "").strip()
 TURNSTILE_HOSTNAME = os.environ.get("TURNSTILE_HOSTNAME", "").strip()
 SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+PASS_TTL_SECONDS = int(os.environ.get("PASS_TTL_SECONDS", "180"))
+# 通行證的簽章金鑰：由 Turnstile 伺服器金鑰衍生，不用另外管理一把 Secret
+_PASS_KEY = hashlib.sha256(("agent-pass-v1:" + TURNSTILE_SECRET).encode("utf-8")).digest()
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
 app = FastAPI(title="Yeega Studio Agent")
@@ -70,6 +81,8 @@ class AskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=300)
     # Turnstile token 官方上限 2048 字元；本機沒開 Turnstile 時可以不帶
     turnstile_token: str | None = Field(default=None, max_length=2048)
+    # 上一次回答附上的通行證；有效時不用再做真人驗證
+    pass_token: str | None = Field(default=None, max_length=100)
 
 
 class Link(BaseModel):
@@ -88,6 +101,8 @@ class AskResponse(BaseModel):
     answer: str
     sources: list[Source]
     steps: list[dict]
+    pass_token: str | None = None  # 下一題用的通行證（沒開 Turnstile 時是 None）
+    pass_ttl: int | None = None    # 通行證有效秒數，前端用來判斷何時要重新驗證
 
 
 # ---------- 使用次數限制（記憶體內，單一執行個體適用） ----------
@@ -151,6 +166,28 @@ def _verify_turnstile(token, ip):
         raise HTTPException(403, "真人驗證沒有通過，請重新整理頁面再試。")
 
 
+# ---------- 通行證：通過真人驗證後，一段時間內不用再驗證 ----------
+# 格式：「到期時間.簽章」；簽章＝HMAC(金鑰, 到期時間|訪客 IP)
+# → 改到期時間或換到別的 IP，簽章就對不上；伺服器不用記任何狀態，重啟或多台也都能驗
+def _sign_pass(expires, ip):
+    return hmac.new(_PASS_KEY, f"{expires}|{ip}".encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _make_pass(ip):
+    expires = int(time.time()) + PASS_TTL_SECONDS
+    return f"{expires}.{_sign_pass(expires, ip)}"
+
+
+def _pass_is_valid(pass_token, ip):
+    if not pass_token or "." not in pass_token:
+        return False
+    expires_text, signature = pass_token.split(".", 1)
+    if not expires_text.isdigit() or int(expires_text) < time.time():
+        return False  # 格式不對或已過期
+    expected = _sign_pass(int(expires_text), ip)
+    return hmac.compare_digest(signature.encode("utf-8"), expected.encode("utf-8"))
+
+
 # ---------- API ----------
 @app.get("/api/health")
 def health():
@@ -161,7 +198,9 @@ def health():
 def api_ask(body: AskRequest, request: Request):
     ip = _client_ip(request)
     _check_ip_rate(ip)
-    _verify_turnstile(body.turnstile_token, ip)
+    # 有有效通行證就跳過真人驗證；沒有（第一次、閒置過久、換了網路）才用 Turnstile token 驗證
+    if not (TURNSTILE_SECRET and _pass_is_valid(body.pass_token, ip)):
+        _verify_turnstile(body.turnstile_token, ip)
     _count_daily()
     started = time.time()
     try:
@@ -181,6 +220,9 @@ def api_ask(body: AskRequest, request: Request):
         [s["tool"] for s in result["steps"]],
         [s["id"] for s in result["sources"]],
     )
+    if TURNSTILE_SECRET:
+        # 每次回答都換一張新的通行證 → 有效時間從「最後一次提問」重新計算
+        result = {**result, "pass_token": _make_pass(ip), "pass_ttl": PASS_TTL_SECONDS}
     return result
 
 
