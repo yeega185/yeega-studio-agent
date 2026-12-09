@@ -109,7 +109,7 @@ flowchart LR
 | SQLite | 儲存向量與請求紀錄 | ⏳ |
 | Pytest | 測試工具、搜尋與 API | ⏳ |
 | MCP | 把工具包成 MCP Server | ⏳ |
-| Docker | 打包部署 | ⏳ |
+| Docker | `Dockerfile` 打包 API 部署到 Cloud Run（只放執行需要的程式與資料，聊天頁不打包） | 🔄 |
 | 多家模型串接與比較 | `model.py` 可切換供應商；已完成本機 Ollama 與 OpenAI 的比較（正確率、速度），成本記錄與其他供應商待加入 | 🔄 |
 
 ## 專案結構
@@ -128,7 +128,9 @@ yeega-studio-agent/
 ├── data/
 │   └── projects.py      網站作品資料
 ├── eval/              評估題庫與執行腳本
-├── web/               聊天頁（本機測試用）
+├── web/               聊天頁（本機測試用；正式頁面在 yeegastudio.com/agent/）
+├── Dockerfile         Cloud Run 映像檔
+├── .gcloudignore      部署時排除的檔案
 └── requirements.txt
 ```
 

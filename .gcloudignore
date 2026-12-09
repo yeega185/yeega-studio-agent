@@ -1,0 +1,22 @@
+# gcloud 上傳原始碼到 Cloud Build 時排除的檔案（官方：不會自動沿用 .gitignore，所以另外列）
+.gcloudignore
+.git
+.gitignore
+
+# 機密與本機環境
+.env
+.env.*
+.venv/
+__pycache__/
+
+# 不需要部署的內容
+# 聊天頁只放在 yeegastudio.com，Cloud Run 只提供 API
+web/
+notes/
+practice/
+eval/
+docs/
+README.md
+
+# 本機模型的搜尋資料（雲端版用 OpenAI 的 index-text-embedding-3-small.json）
+data/index-qwen3-embedding-0.6b.json
