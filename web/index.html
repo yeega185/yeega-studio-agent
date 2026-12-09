@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ask the Agent｜Yeega Studio</title>
+  <link rel="icon" href="assets/favicon.png" type="image/png">
+  <link rel="stylesheet" href="assets/style.css">
+  <style>
+    .chat { gap: 14px; }
+    .log { display: flex; flex-direction: column; gap: 14px; min-height: 120px; }
+    .msg { max-width: 85%; padding: 10px 14px; border: 1.5px solid var(--rule); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .msg.user { align-self: flex-end; background: var(--ink); color: var(--paper); }
+    .msg.bot { align-self: flex-start; background: var(--paper); }
+    .msg.err { align-self: flex-start; border-color: var(--accent); color: var(--accent-ink); background: var(--paper); }
+    .who { display: block; font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.06em; color: var(--ink-3); margin-bottom: 2px; }
+    .msg.user .who { color: var(--paper); opacity: 0.7; }
+    .trace { align-self: flex-start; font-family: var(--mono); font-size: 0.78rem; color: var(--ink-2); background: var(--grid); border-radius: 4px; padding: 4px 10px; }
+    .trace .hit { color: var(--ok); }
+    .trace .miss { color: var(--ink-3); }
+    .sources { align-self: flex-start; display: flex; flex-direction: column; gap: 6px; max-width: 85%; }
+    .source { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .source-name { font-family: var(--mono); font-size: 0.78rem; color: var(--ink-3); margin-right: 2px; }
+    .empty { color: var(--ink-3); margin: 0; }
+    .ask { display: flex; gap: 8px; align-items: stretch; flex-wrap: wrap; }
+    .ask textarea { flex: 1 1 260px; min-height: 48px; resize: vertical; font: inherit; color: var(--ink); background: var(--paper); border: 1.5px solid var(--rule); border-radius: 4px; padding: 8px 10px; }
+    .ask textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .ask button { cursor: pointer; }
+    .ask button:disabled { opacity: 0.5; cursor: wait; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chips button { cursor: pointer; font-family: var(--mono); font-size: 0.75rem; color: var(--ink-2); background: var(--grid); border: 0; border-radius: 3px; padding: 3px 8px; }
+    .chips button:hover { color: var(--ink); }
+    .sr-only { position: absolute; left: -9999px; }
+    .next { align-self: flex-start; cursor: pointer; font: inherit; font-size: 0.9rem; color: var(--accent-ink); background: transparent; border: 1.5px dashed var(--accent); border-radius: 999px; padding: 4px 14px; }
+    .next:hover { background: var(--grid); }
+    .next:disabled { opacity: 0.5; cursor: wait; }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="https://yeegastudio.com/"><img src="assets/yg-logo.png" alt="" width="34" height="34"><span>Yeega <b>Studio</b></span></a>
+      <nav class="nav" aria-label="主選單">
+        <a href="https://yeegastudio.com/"><span class="n">01</span>Home</a>
+        <a href="https://yeegastudio.com/about/"><span class="n">02</span>About</a>
+        <a href="https://yeegastudio.com/projects/"><span class="n">03</span>Portfolio</a>
+        <a href="https://yeegastudio.com/lab/"><span class="n">04</span>Lab</a>
+        <a href="https://yeegastudio.com/learning/"><span class="n">05</span>Learning</a>
+        <a href="https://yeegastudio.com/contact/"><span class="n">06</span>Contact</a>
+        <a href="./" aria-current="page"><span class="n">07</span>Agent</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="entry-head">
+      <div class="entry-label"><span class="no">07</span><span>Agent</span></div>
+      <h1>Ask the Agent</h1>
+      <p class="lead">用一句話描述你想解決的問題，Agent 會從公開作品與 GitHub README 裡找出相關內容。</p>
+    </section>
+
+    <section>
+      <article class="card chat">
+        <div class="card-top">
+          <span class="kind">AI Agent · RAG · Tool Calling</span>
+          <span class="status s-building">In Progress</span>
+        </div>
+
+        <div class="log" id="log" aria-live="polite">
+          <p class="empty" id="empty">還沒有對話。可以點下面的範例問題試試看。</p>
+        </div>
+
+        <div class="chips" aria-label="範例問題">
+          <button type="button">有哪些串接 AI 模型的作品？</button>
+          <button type="button">Highlight Hunter 用什麼技術？</button>
+          <button type="button">每週手工整理 Excel 報表很花時間，有相關作品嗎？</button>
+          <button type="button">我想提升效率</button>
+        </div>
+
+        <form class="ask" id="ask">
+          <label for="q" class="sr-only">你的問題</label>
+          <textarea id="q" name="q" maxlength="300" placeholder="例如：每週手工整理 Excel 報表很花時間，有相關作品嗎？" required></textarea>
+          <button class="btn primary" type="submit" id="send">送出 →</button>
+        </form>
+      </article>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>© 2026 Yeega Studio · Explore. Experiment. Create.</p>
+      <p>回答由 AI 根據公開作品資料產生，可能有誤</p>
+    </div>
+  </footer>
+
+  <script>
+    // API 網址：本機由同一個 FastAPI 提供，留空即可；上線時改成後端網址
+    const API_BASE = "";
+
+    // 引導順序：每次回答後，建議下一個還沒看過的分類（由程式決定，不交給模型）
+    const GROUP_ORDER = ["AI 應用", "API 串接", "Web App", "RPA 自動化"];
+    const GROUP_QUESTIONS = {
+      "AI 應用": "有哪些串接 AI 模型的作品？",
+      "API 串接": "有哪些 API 串接的作品？",
+      "Web App": "有哪些 Web App 作品？",
+      "RPA 自動化": "有哪些 RPA 流程自動化的作品？",
+    };
+    const seenGroups = new Set();
+
+    const log = document.getElementById("log");
+    const form = document.getElementById("ask");
+    const input = document.getElementById("q");
+    const send = document.getElementById("send");
+
+    function escapeHtml(text) {
+      return String(text).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+    }
+
+    // 回答只轉粗體；連結一律由 sources 產生，不從模型文字裡轉
+    function render(text) {
+      return escapeHtml(text).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+    }
+
+    function add(kind, who, html) {
+      document.getElementById("empty")?.remove();
+      const div = document.createElement("div");
+      div.className = "msg " + kind;
+      div.innerHTML = `<span class="who">${who}</span>` + html;
+      log.appendChild(div);
+      div.scrollIntoView({ behavior: "smooth", block: "end" });
+      return div;
+    }
+
+    function addTrace(step) {
+      const query = step.arguments && step.arguments.query ? step.arguments.query : "";
+      const names = [...new Set((step.hits || []).map(h => h.project))];
+      const result = names.length
+        ? `<span class="hit">找到 ${names.map(escapeHtml).join("、")}</span>`
+        : `<span class="miss">沒有相關作品</span>`;
+      const div = document.createElement("div");
+      div.className = "trace";
+      div.innerHTML = `🔍 ${escapeHtml(step.tool)}("${escapeHtml(query)}") → ${result}`;
+      log.appendChild(div);
+    }
+
+    function addSources(sources) {
+      if (!sources || !sources.length) return;
+      const box = document.createElement("div");
+      box.className = "sources";
+      for (const source of sources) {
+        const row = document.createElement("div");
+        row.className = "source";
+        row.innerHTML = `<span class="source-name">${escapeHtml(source.name)}</span>` +
+          source.links.map(link => {
+            const safe = /^https?:\/\//.test(link.url) ? link.url : "#";
+            return `<a class="btn" href="${escapeHtml(safe)}" target="_blank" rel="noopener noreferrer">${escapeHtml(link.label)} ↗</a>`;
+          }).join("");
+        box.appendChild(row);
+      }
+      log.appendChild(box);
+      box.scrollIntoView({ behavior: "smooth", block: "end" });
+    }
+
+    function addNextSuggestion(sources) {
+      (sources || []).forEach(s => seenGroups.add(s.group));
+      const next = GROUP_ORDER.find(g => !seenGroups.has(g));
+      if (!next) return;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "next";
+      btn.textContent = `想了解 ${next} 的作品嗎？ →`;
+      btn.addEventListener("click", () => {
+        if (send.disabled) return;
+        btn.remove();
+        ask(GROUP_QUESTIONS[next]);
+      });
+      log.appendChild(btn);
+      btn.scrollIntoView({ behavior: "smooth", block: "end" });
+    }
+
+    async function ask(question) {
+      document.querySelectorAll(".next").forEach(b => b.remove());  // 舊的引導按鈕拿掉
+      add("user", "YOU", escapeHtml(question));
+      const waiting = add("bot", "AGENT", "搜尋中…");
+      send.disabled = true;
+      const started = performance.now();
+      try {
+        const res = await fetch(API_BASE + "/api/ask", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question }),
+        });
+        const data = await res.json().catch(() => ({}));
+        waiting.remove();
+        if (!res.ok) {
+          const detail = typeof data.detail === "string" ? data.detail : "發生錯誤，請稍後再試。";
+          add("err", "ERROR", escapeHtml(detail));
+          return;
+        }
+        (data.steps || []).forEach(addTrace);
+        const secs = ((performance.now() - started) / 1000).toFixed(1);
+        add("bot", `AGENT · ${secs}s`, render(data.answer || "（沒有回答）"));
+        addSources(data.sources);
+        addNextSuggestion(data.sources);
+      } catch (err) {
+        waiting.remove();
+        add("err", "ERROR", "連不上伺服器，請稍後再試。");
+      } finally {
+        send.disabled = false;
+        input.focus();
+      }
+    }
+
+    form.addEventListener("submit", e => {
+      e.preventDefault();
+      const question = input.value.trim();
+      if (!question || send.disabled) return;
+      input.value = "";
+      ask(question);
+    });
+
+    input.addEventListener("keydown", e => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        form.requestSubmit();
+      }
+    });
+
+    document.querySelectorAll(".chips button").forEach(btn => {
+      btn.addEventListener("click", () => { if (!send.disabled) ask(btn.textContent); });
+    });
+  </script>
+</body>
+</html>

@@ -2,17 +2,18 @@
 
 Yeega Studio 作品集網站的作品查詢 Agent。訪客用一句話描述需求，Agent 透過語意搜尋（RAG）從網站作品與 GitHub README 中找出相關內容，回答並附上作品連結。
 
-> 🚧 開發中：目前在本機開發，第一版上線後會更新這份文件。
+> 🚧 開發中：本機版本已可運作，正在準備上線。
 
 ---
 
-## 預計功能
+## 功能
 
+- 依分類介紹作品，並引導訪客依序看：AI 應用 → API 串接 → Web App → RPA 自動化
 - 用自然語言描述需求，例如「每週手工整理 Excel 報表很花時間」，推薦相關作品並附連結
 - 回答作品細節，例如「Highlight Hunter 用什麼技術」，內容來自該作品的 GitHub README
 - 沒有相關作品時直接說明沒有找到，不推薦不相關的作品
-- 需求太模糊時，先問一個釐清問題
-- 只根據搜尋到的資料回答，資料裡沒有的細節不自行補充
+- 需求太模糊時，先問一個釐清問題；跟作品無關的問題會說明只能回答作品相關內容
+- 只根據搜尋到的資料回答；作品連結由程式附上，不讓模型自己寫網址
 
 ## 架構
 
@@ -21,19 +22,48 @@ flowchart LR
     subgraph 匯入["匯入（資料更新時執行）"]
         A[網站作品卡片] --> C[整理與清理]
         B[GitHub README<br/>GitHub API] --> C
-        C --> D[切片<br/>依 ## 標題] --> E[Embedding] --> F[(向量資料)]
+        C --> D[切片<br/>依 ## 標題] --> E[Embedding] --> F[(index.json)]
     end
     subgraph 查詢["查詢（每次提問）"]
-        Q[訪客問題] --> L[LLM Agent]
-        L -- 呼叫 search_projects --> S[語意搜尋<br/>餘弦相似度]
+        Q[訪客問題] --> API[FastAPI<br/>/api/ask]
+        API --> L[LLM Agent]
+        L -- 描述需求／問細節 --> S[search_projects<br/>語意搜尋＋門檻]
+        L -- 問某類有哪些作品 --> G[list_projects<br/>依分類列出]
         F --> S
-        S -- 相關作品與段落 --> L
-        L --> R[回答＋作品連結]
+        S --> L
+        G --> L
+        L --> R[回答＋程式附上的作品連結]
     end
 ```
 
-- **匯入**：把網站作品與 README 整理成文字、切成段落、轉成向量後存起來。只在資料更新時執行
-- **查詢**：LLM 透過 Tool Calling 呼叫搜尋工具，程式算出最相關的作品與段落後交回 LLM，LLM 只根據這些資料回答
+## 開發中學到的事
+
+每一項都是評估或測試時實際遇到的問題，記錄「發現 → 原因 → 做法」。
+
+| 發現 | 原因 | 做法 |
+|---|---|---|
+| 模型推薦作品時，把網址寫壞（`youtu.be/5的`），還編出不存在的網址 | 讓 LLM 轉述網址並不可靠 | 回答中的網址一律移除，連結由程式依工具結果附上 |
+| 模型沒搜尋就直接回答，內容是自己編的 | system 規則裡舉的例子讓模型以為自己已經知道答案 | 模型沒呼叫工具時，由程式用訪客原句代為搜尋，再讓模型根據結果回答 |
+| 短關鍵字搜尋分數不準：「寄信通知」0.38，但完整句子 0.55；「區塊鏈」反而有 0.48 | 模型會把問題縮成關鍵字，小型 embedding 模型對短文字的判斷不穩 | 要求用訪客完整句子搜尋，並用 11 題校準及格線（相關 0.49～0.76、不相關 0.37～0.43 → 取 0.45） |
+| 問作品細節時，該作品的 README 段落被濾掉 | 卡片是摘要，分數總是最高，用「片段跟第 1 名的差距」過濾會壓掉同作品的細節段落 | 改成先挑「作品」（最高分接近第 1 名的作品），再回傳這些作品的所有過線段落 |
+| 加入本專案自己的 README 後，3 題評估失敗 | README 裡的範例問題提到其他作品，搜尋時混進結果 | 本專案只用作品卡片，不匯入自己的 README |
+| 訪客描述需求，模型卻呼叫「依分類列出」工具 | 小模型在兩個工具間選錯 | 工具說明寫明使用時機；附上的連結只保留回答中真的有提到的作品 |
+
+**其他設計**
+
+- **Tool Executor＋Pydantic**：工具參數先用 Pydantic 驗證（分類用 `Literal` 限定四種），再依名稱對應函式執行；工具說明書的 JSON Schema 也由同一個 Pydantic model 產生
+- **引導順序由程式決定**：每次回答後，頁面依「AI 應用 → API 串接 → Web App → RPA 自動化」建議下一個還沒看過的分類，不交給模型決定，確保每次一致
+
+## 評估
+
+`eval/cases.json` 共 16 題，涵蓋分類列出、有符合、作品細節、沒有符合、需求模糊、無關問題。自動檢查附上的作品是否正確（必須出現／可以出現／不可出現）、回答是否提到關鍵內容、回答裡有沒有網址。
+
+| 階段 | 題數 | 通過率 | 說明 |
+|---|---|---|---|
+| 單一搜尋工具 | 10 | 8/10 → 10/10 | 修正短關鍵字與沒搜尋就回答兩個問題後，連續 2 次 10/10 |
+| 加入分類工具與新作品 | 16 | 13/16 → 15/16 | 排除本專案 README 汙染、修正工具選擇；剩下 1 題是題庫漏列合理作品，已修正題庫，待重跑 |
+
+使用模型：本機 `qwen3:4b-instruct`＋`qwen3-embedding:0.6b`（Ollama）。
 
 ## 技術與進度
 
@@ -43,70 +73,71 @@ flowchart LR
 
 | 技術 | 用在哪裡 | 進度 |
 |---|---|---|
-| Python | Agent 主流程與所有工具 | 🔄 |
-| LLM API | 本機 Ollama（`qwen3:4b-instruct`）已串接；雲端 LLM 待接 | 🔄 |
-| Tool Calling | 已驗證「模型要求查詢 → 程式執行 → 結果交回 → 模型回答」；搜尋工具開發中 | 🔄 |
-| Prompt／Context Design | 角色、只根據資料回答、沒有符合、需求模糊時的規則 | 🔄 |
-| JSON Schema／Pydantic | 工具參數已用 JSON Schema 描述；Pydantic 驗證待做 | 🔄 |
-| Agent Loop | 單輪查詢已跑通；多輪迴圈與最大步數待做 | 🔄 |
-| Tool Executor | 依工具名稱對應函式執行 | ⏳ |
-| State Management | 管理單次提問的對話與工具結果 | ⏳ |
-| Error Handling | 查無資料、模型逾時、超過最大步數 | ⏳ |
-| FastAPI | `POST /api/ask` 給網站呼叫 | ⏳ |
+| Python | Agent 主流程、匯入、搜尋、API | 🔄 |
+| LLM API | 本機 Ollama 已串接；雲端 LLM 待接 | 🔄 |
+| Tool Calling | 模型在 `search_projects`（語意搜尋）與 `list_projects`（依分類列出）之間自己選擇，結果交回後再回答 | ✅ |
+| Prompt／Context Design | 只根據搜尋結果回答、沒有符合、需求模糊、無關問題的規則 | 🔄 |
+| JSON Schema／Pydantic | 工具參數驗證、API 輸入輸出格式 | ✅ |
+| Tool Executor | 依工具名稱對應「參數格式＋執行函式」 | ✅ |
+| Agent Loop | 多輪工具呼叫，最多 4 輪 | ✅ |
+| State Management | 單次提問的對話、工具紀錄、來源作品 | 🔄 |
+| Error Handling | 工具不存在、參數錯誤、模型連不上、逾時、超過最大輪數 | 🔄 |
+| FastAPI | `POST /api/ask`、`GET /api/health` | ✅ |
 
 **正式作品（P1）**
 
 | 技術 | 用在哪裡 | 進度 |
 |---|---|---|
-| Embedding／RAG | 本機 `qwen3-embedding:0.6b`；文字轉向量、README 抓取與切片已完成 | 🔄 |
-| Vector Search | 餘弦相似度（自行實作） | 🔄 |
-| Git／Deployment | 版本控制已使用 Git；後端預計部署於 Google Cloud Run，網站在 Cloudflare Pages | 🔄 |
+| Embedding／RAG | 卡片＋README 切片、向量化、存成 `index.json`；雲端 embedding 待接 | 🔄 |
+| Vector Search | 餘弦相似度＋及格線＋作品相對門檻（自行實作） | ✅ |
+| Agent Evaluation | 16 題自動評估（附上的作品、回答關鍵內容、不可出現網址） | 🔄 |
+| Logging | 每次請求記錄耗時、工具、來源作品 | 🔄 |
+| Security／Guardrails | 輸入長度、每 IP 每分鐘次數、每日總量、CORS 白名單 | 🔄 |
+| Git／Deployment | 後端預計部署於 Google Cloud Run，網站在 Cloudflare Pages | 🔄 |
 | SQLite | 儲存向量與請求紀錄 | ⏳ |
-| Agent Evaluation | 題庫自動檢查選到的作品與回答是否正確 | ⏳ |
 | Pytest | 測試工具、搜尋與 API | ⏳ |
-| Logging | 記錄每次請求、工具呼叫與耗時 | ⏳ |
-| Security／Guardrails | API Key 管理、輸入長度與使用次數限制 | ⏳ |
 | MCP | 把工具包成 MCP Server | ⏳ |
 | Docker | 打包部署 | ⏳ |
-
-## 開發階段
-
-1. **本機驗證**：本機模型、工具呼叫、embedding 語意搜尋 🔄
-2. **第一版上線**：RAG 搜尋（作品卡片＋README）、雲端 LLM、FastAPI、部署 ⏳
-3. **補齊核心**：多工具、Agent Loop、狀態管理、Pydantic、錯誤處理 ⏳
-4. **正式作品**：SQLite、評估題庫、測試、Logging、安全、MCP、Docker ⏳
 
 ## 專案結構
 
 ```
 yeega-studio-agent/
 ├── app/               Agent 本體
-│   ├── agent.py         主流程（重寫中）
-│   ├── model.py         呼叫 LLM（目前為本機 Ollama）
-│   └── tools.py         提供給 LLM 的工具與工具說明
+│   ├── main.py          FastAPI：/api/ask、使用次數限制、CORS
+│   ├── agent.py         Agent Loop 與 system 規則
+│   ├── tools.py         兩個工具的說明書、Pydantic 參數驗證、Tool Executor
+│   └── model.py         呼叫 LLM（目前為本機 Ollama）
 ├── rag/               匯入與搜尋
-│   ├── ingest.py        用 GitHub API 抓 README、清理、依標題切片
-│   └── embedding.py     文字轉向量、相似度計算
-├── data/              資料
-│   └── projects.py      網站作品資料（名稱、類別、狀態、說明、標籤、連結）
-└── docs/              文件
+│   ├── ingest.py        抓 README、清理、切片、向量化 → data/index.json
+│   ├── search.py        語意搜尋與分數門檻
+│   └── embedding.py     文字轉向量、相似度
+├── data/
+│   └── projects.py      網站作品資料
+├── eval/              評估題庫與執行腳本
+├── web/               聊天頁（本機測試用）
+└── requirements.txt
 ```
 
 ## 本機執行
 
-需要 Python 3 與 [Ollama](https://ollama.com)，並先下載模型：
+需要 Python 3 與 [Ollama](https://ollama.com)：
 
 ```
 ollama pull qwen3:4b-instruct
 ollama pull qwen3-embedding:0.6b
-python3 -m pip install requests
+
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
 ```
 
-在專案最外層執行（`-m` 讓 Python 從專案最外層找各資料夾的程式）：
+在專案最外層執行：
 
 ```
-python3 -m rag.ingest       # 抓 README 並切片
-python3 -m rag.embedding    # 測試語意相似度
+python -m rag.ingest              # 建立搜尋資料 data/index.json
+python -m eval.run_eval           # 執行評估
+python -m fastapi dev app/main.py # 啟動 API 與聊天頁 → http://127.0.0.1:8000
 ```
 
 ## 資料來源
