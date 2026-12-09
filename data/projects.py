@@ -22,13 +22,26 @@ PROJECTS = [
         'keywords': ['Highlight Hunter'],  # 回答裡出現這些字，才附上這個作品的連結
         'group': 'AI 應用',
         'name': 'Highlight Hunter',
-        'category': 'Computer Vision',
+        'category': 'Multimodal AI · Video',
         'status': 'Exploring',
-        'description': '自動化影像剪輯獵手。結合語音辨識與 AI 影像辨識，在長時間的實況影片中自動找出並剪下精彩片段。',
+        'description': 'FPS 遊戲（Apex Legends）精華剪輯工具。用 Whisper 在本機辨識語音（例如「破甲」「倒地」），用 Gemini 理解畫面中的擊殺資訊，找出精彩時刻後用 MoviePy 自動剪成片段。',
         'tags': ['Python', 'Whisper', 'Gemini', 'MoviePy'],
         'links': [
             {'label': 'Video Demo', 'url': 'https://www.youtube.com/playlist?list=PL0O0jdKlmqapuJWKn0dLwUKFlICO1p7tu'},
             {'label': 'GitHub', 'url': 'https://github.com/yeega185/highlight-hunter'},
+        ],
+    },
+    {
+        'id': 'n8n-weekly-report',
+        'keywords': ['n8n'],  # 回答裡出現這些字，才附上這個作品的連結（不用「週報」：雲端流程也有週報）
+        'group': 'AI 應用',
+        'name': 'n8n 週報自動化',
+        'category': 'n8n · AI Workflow',
+        'status': 'Shipped',
+        'description': '用 n8n 串接 Google Sheets 與 Gemini：讀取工作紀錄、篩出本週資料，交給 Gemini 整理成週報（本週重點、完成事項、進行中、待處理、下週方向），再轉成 HTML 郵件自動寄出。已實際使用。',
+        'tags': ['n8n', 'Google Sheets', 'Gemini', 'LLM', 'Email'],
+        'links': [
+            {'label': '流程與成品截圖', 'url': 'https://www.tasker.com.tw/workroom/yeegastudio/portfolio/230'},
         ],
     },
     # ---------- API 串接 ----------
@@ -51,7 +64,7 @@ PROJECTS = [
         'group': 'API 串接',
         'name': '天氣報表自動化',
         'category': 'API 串接 · Python',
-        'status': 'Demo',
+        'status': 'Shipped',
         'description': '用 Python 呼叫 OpenWeatherMap API 取得各縣市天氣，整理成報表上傳 OneDrive；Power Automate 偵測檔案更新後自動備份，再以 Office Script 依縣市拆分工作表並加上日期。',
         'tags': ['Python', 'OpenWeatherMap API', 'requests', 'Power Automate', 'Office Scripts', 'OneDrive'],
         'links': [
