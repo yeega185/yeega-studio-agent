@@ -57,14 +57,15 @@ flowchart LR
 
 ## 評估
 
-`eval/cases.json` 共 16 題，涵蓋分類列出、有符合、作品細節、沒有符合、需求模糊、無關問題。自動檢查附上的作品是否正確（必須出現／可以出現／不可出現）、回答是否提到關鍵內容、回答裡有沒有網址。
+`eval/cases.json` 共 17 題，涵蓋分類列出、有符合、作品細節、沒有符合、需求模糊、無關問題。自動檢查附上的作品是否正確（必須出現／可以出現／不可出現）、回答是否提到關鍵內容、回答裡有沒有網址。
 
 | 階段 | 題數 | 通過率 | 說明 |
 |---|---|---|---|
 | 單一搜尋工具 | 10 | 8/10 → 10/10 | 修正短關鍵字與沒搜尋就回答兩個問題後，連續 2 次 10/10 |
 | 加入分類工具與新作品 | 16 | 13/16 → 15/16 → 16/16 | 排除本專案 README 汙染、修正工具選擇 → 15/16；剩下 1 題是題庫漏列合理作品（天氣報表也會處理 Excel），修正題庫後 16/16（1 次） |
+| 加入 n8n 週報自動化 | 17 | 17/17 | 新增「n8n 用哪個 AI 模型」細節題；n8n 也會寄信，「自動寄信」題改成可以出現 n8n（OpenAI，1 次） |
 
-以上為本機模型 `qwen3:4b-instruct`＋`qwen3-embedding:0.6b`（Ollama）的結果。
+前兩個階段為本機模型 `qwen3:4b-instruct`＋`qwen3-embedding:0.6b`（Ollama）的結果。
 
 **本機 vs 雲端**（同一份 16 題、同一套程式，只切換 `.env` 的供應商設定）
 
@@ -73,7 +74,8 @@ flowchart LR
 | 本機 Ollama | `qwen3:4b-instruct` | `qwen3-embedding:0.6b` | 16/16 | 約 8.8 秒 |
 | OpenAI | `gpt-6-luna`（Responses API，reasoning effort low） | `text-embedding-3-small` | 16/16 | 約 2.6 秒 |
 
-各跑 1 次；本機在 MacBook（Apple 晶片）上執行。雲端版每題的實際成本待加入用量記錄後計算。
+各跑 1 次；本機在 MacBook（Apple 晶片）上執行。
+加入 n8n 後（17 題）：OpenAI 17/17，每題約 2.1～4.8 秒；本機模型尚未重跑。雲端版每題的實際成本待加入用量記錄後計算。
 
 ## 技術與進度
 
@@ -100,7 +102,7 @@ flowchart LR
 |---|---|---|
 | Embedding／RAG | 卡片＋README 切片、向量化，依模型分檔存（本機 Ollama／OpenAI） | ✅ |
 | Vector Search | 餘弦相似度＋及格線＋作品相對門檻（自行實作） | ✅ |
-| Agent Evaluation | 16 題自動評估（附上的作品、回答關鍵內容、不可出現網址） | 🔄 |
+| Agent Evaluation | 17 題自動評估（附上的作品、回答關鍵內容、不可出現網址） | 🔄 |
 | Logging | 每次請求記錄耗時、工具、來源作品 | 🔄 |
 | Security／Guardrails | 輸入長度、每 IP 每分鐘次數、每日總量、CORS 白名單 | 🔄 |
 | Git／Deployment | 後端預計部署於 Google Cloud Run，網站在 Cloudflare Pages | 🔄 |
@@ -120,7 +122,7 @@ yeega-studio-agent/
 │   ├── tools.py         兩個工具的說明書、Pydantic 參數驗證、Tool Executor
 │   └── model.py         呼叫 LLM：本機 Ollama／OpenAI Responses API，依供應商管理對話格式
 ├── rag/               匯入與搜尋
-│   ├── ingest.py        抓 README、清理、切片、向量化 → data/index.json
+│   ├── ingest.py        抓 README、清理、切片、向量化 → data/index-<模型>.json
 │   ├── search.py        語意搜尋與分數門檻
 │   └── embedding.py     文字轉向量、相似度
 ├── data/
