@@ -1,4 +1,4 @@
-"""匯入程式：作品卡片＋GitHub README → 清理 → 切片 → 算向量 → 存成 data/index.json
+"""匯入程式：作品卡片＋GitHub README → 清理 → 切片 → 算向量 → 存成 data/index-<模型>.json
 
 只在作品或 README 更新時執行：
     python3 -m rag.ingest
@@ -14,7 +14,8 @@ from rag.embedding import EMBED_MODEL, embed_many
 
 GITHUB_USER = "yeega185"
 ROOT = Path(__file__).resolve().parent.parent
-INDEX_PATH = ROOT / "data" / "index.json"
+# 不同 embedding 模型的向量不能混用 → 每個模型一個檔案（例：index-text-embedding-3-small.json）
+INDEX_PATH = ROOT / "data" / f"index-{EMBED_MODEL.replace(':', '-').replace('/', '-')}.json"
 MIN_CHARS = 50  # 太短的片段（例如只有標題的「簡介」）搜尋價值低，直接丟掉
 
 # 作品 ID → 公開 GitHub repo（沒有 repo 的作品只用卡片）

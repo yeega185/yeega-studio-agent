@@ -29,8 +29,9 @@ class ListProjectsArgs(BaseModel):
 
 
 def _tool(name, description, args_model):
-    # 工具說明書的 JSON Schema 由 Pydantic model 產生：說明書和驗證規則只寫一次
-    return {"type": "function", "function": {"name": name, "description": description, "parameters": args_model.model_json_schema()}}
+    # 工具說明書的 JSON Schema 由 Pydantic model 產生：說明書和驗證規則只寫一次。
+    # 這裡是中立格式，各供應商的外層包裝由 app/model.py 處理
+    return {"name": name, "description": description, "parameters": args_model.model_json_schema()}
 
 
 TOOLS = [

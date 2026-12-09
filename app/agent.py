@@ -5,7 +5,7 @@
 import re
 import sys
 
-from app.model import chat
+from app.model import new_chat
 from app.tools import TOOLS, execute_tool
 from data.projects import PROJECTS
 
@@ -33,36 +33,31 @@ SYSTEM_PROMPT = """你是 Yeega Studio 作品集網站的作品助理，用繁�
 
 def ask(question):
     """回答一個問題。回傳 {"answer": 回答, "sources": 相關作品與連結, "steps": 工具呼叫紀錄}。"""
-    messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": question},
-    ]
+    chat = new_chat(SYSTEM_PROMPT, question)  # 對話紀錄由 model.py 依供應商格式管理
     steps = []
     sources = {}  # project_id → {id, name, group, links}，依出現順序
     used_tool = False
 
     for _ in range(MAX_STEPS):
-        reply = chat(messages, tools=TOOLS)
-        calls = reply.get("tool_calls") or []
+        reply = chat.ask(TOOLS)
+        calls = reply["tool_calls"]
         if not calls and not used_tool:
             # 防呆：模型沒搜尋就想直接回答（可能憑印象亂編）→ 丟掉這次回答，
             # 由程式用訪客原句代為搜尋，再讓模型根據結果回答
-            calls = [{"function": {"name": "search_projects", "arguments": {"query": question}}}]
-            reply = {"role": "assistant", "content": "", "tool_calls": calls}
-        messages.append(reply)
+            chat.discard_last()
+            arguments = {"query": question}
+            calls = [{"id": chat.add_tool_call("search_projects", arguments), "name": "search_projects", "arguments": arguments}]
         if not calls:
-            answer = clean_answer(reply.get("content", ""))
+            answer = clean_answer(reply["text"])
             return {"answer": answer, "sources": mentioned_sources(sources, answer), "steps": steps}
         used_tool = True
 
         for call in calls:
-            function = call.get("function", {})
-            name = function.get("name", "")
-            content, result = execute_tool(name, function.get("arguments"))
+            content, result = execute_tool(call["name"], call["arguments"])
             hits = result.get("results", [])
             steps.append({
-                "tool": name,
-                "arguments": function.get("arguments"),
+                "tool": call["name"],
+                "arguments": call["arguments"],
                 "hits": [{"project": h["project_name"], "source": h["source"]} for h in hits],
                 "error": result.get("error"),
             })
@@ -71,7 +66,7 @@ def ask(question):
                 sources.setdefault(project["id"], {
                     "id": project["id"], "name": project["name"], "group": project["group"], "links": project["links"],
                 })
-            messages.append({"role": "tool", "tool_name": name, "content": content})
+            chat.add_tool_result(call["id"], call["name"], content)
 
     # 超過最大輪數還沒給出回答
     return {

@@ -8,12 +8,13 @@ __pycache__/
 # API Key 等機密設定，絕對不能上傳
 .env
 .env.*
+!.env.example
 
 # Mac 系統檔
 .DS_Store
 
 # 搜尋資料：由 python -m rag.ingest 產生（換 embedding 模型就要重建）
-data/index.json
+data/index*.json
 
 # 內部紀錄（開發紀錄、學習筆記）
 notes/

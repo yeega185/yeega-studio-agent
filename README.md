@@ -48,6 +48,7 @@ flowchart LR
 | 問作品細節時，該作品的 README 段落被濾掉 | 卡片是摘要，分數總是最高，用「片段跟第 1 名的差距」過濾會壓掉同作品的細節段落 | 改成先挑「作品」（最高分接近第 1 名的作品），再回傳這些作品的所有過線段落 |
 | 加入本專案自己的 README 後，3 題評估失敗 | README 裡的範例問題提到其他作品，搜尋時混進結果 | 本專案只用作品卡片，不匯入自己的 README |
 | 訪客描述需求，模型卻呼叫「依分類列出」工具 | 小模型在兩個工具間選錯 | 工具說明寫明使用時機；附上的連結只保留回答中真的有提到的作品 |
+| 換成 OpenAI embedding 後，原本的及格線 0.45 會擋掉相關作品（TripTab 只有 0.45） | 不同 embedding 模型的分數分布不同：OpenAI 相關 0.45～0.67、不相關 0.21～0.27，本機模型相關 0.49～0.76、不相關 0.37～0.42 | 門檻依模型各自校準（OpenAI：及格線 0.40、作品差距 0.07）；搜尋資料也依模型分檔，向量不混用 |
 
 **其他設計**
 
@@ -63,7 +64,16 @@ flowchart LR
 | 單一搜尋工具 | 10 | 8/10 → 10/10 | 修正短關鍵字與沒搜尋就回答兩個問題後，連續 2 次 10/10 |
 | 加入分類工具與新作品 | 16 | 13/16 → 15/16 → 16/16 | 排除本專案 README 汙染、修正工具選擇 → 15/16；剩下 1 題是題庫漏列合理作品（天氣報表也會處理 Excel），修正題庫後 16/16（1 次） |
 
-使用模型：本機 `qwen3:4b-instruct`＋`qwen3-embedding:0.6b`（Ollama）。
+以上為本機模型 `qwen3:4b-instruct`＋`qwen3-embedding:0.6b`（Ollama）的結果。
+
+**本機 vs 雲端**（同一份 16 題、同一套程式，只切換 `.env` 的供應商設定）
+
+| 供應商 | LLM | Embedding | 通過率 | 平均每題 |
+|---|---|---|---|---|
+| 本機 Ollama | `qwen3:4b-instruct` | `qwen3-embedding:0.6b` | 16/16 | 約 8.8 秒 |
+| OpenAI | `gpt-6-luna`（Responses API，reasoning effort low） | `text-embedding-3-small` | 16/16 | 約 2.6 秒 |
+
+各跑 1 次；本機在 MacBook（Apple 晶片）上執行。雲端版每題的實際成本待加入用量記錄後計算。
 
 ## 技術與進度
 
@@ -74,7 +84,7 @@ flowchart LR
 | 技術 | 用在哪裡 | 進度 |
 |---|---|---|
 | Python | Agent 主流程、匯入、搜尋、API | 🔄 |
-| LLM API | 本機 Ollama 已串接；雲端 LLM 待接 | 🔄 |
+| LLM API | 本機 Ollama 與 OpenAI Responses API，用 `.env` 切換 | ✅ |
 | Tool Calling | 模型在 `search_projects`（語意搜尋）與 `list_projects`（依分類列出）之間自己選擇，結果交回後再回答 | ✅ |
 | Prompt／Context Design | 只根據搜尋結果回答、沒有符合、需求模糊、無關問題的規則 | 🔄 |
 | JSON Schema／Pydantic | 工具參數驗證、API 輸入輸出格式 | ✅ |
@@ -88,7 +98,7 @@ flowchart LR
 
 | 技術 | 用在哪裡 | 進度 |
 |---|---|---|
-| Embedding／RAG | 卡片＋README 切片、向量化、存成 `index.json`；雲端 embedding 待接 | 🔄 |
+| Embedding／RAG | 卡片＋README 切片、向量化，依模型分檔存（本機 Ollama／OpenAI） | ✅ |
 | Vector Search | 餘弦相似度＋及格線＋作品相對門檻（自行實作） | ✅ |
 | Agent Evaluation | 16 題自動評估（附上的作品、回答關鍵內容、不可出現網址） | 🔄 |
 | Logging | 每次請求記錄耗時、工具、來源作品 | 🔄 |
@@ -98,6 +108,7 @@ flowchart LR
 | Pytest | 測試工具、搜尋與 API | ⏳ |
 | MCP | 把工具包成 MCP Server | ⏳ |
 | Docker | 打包部署 | ⏳ |
+| 多家模型串接與比較 | `model.py` 可切換供應商；已完成本機 Ollama 與 OpenAI 的比較（正確率、速度），成本記錄與其他供應商待加入 | 🔄 |
 
 ## 專案結構
 
@@ -107,7 +118,7 @@ yeega-studio-agent/
 │   ├── main.py          FastAPI：/api/ask、使用次數限制、CORS
 │   ├── agent.py         Agent Loop 與 system 規則
 │   ├── tools.py         兩個工具的說明書、Pydantic 參數驗證、Tool Executor
-│   └── model.py         呼叫 LLM（目前為本機 Ollama）
+│   └── model.py         呼叫 LLM：本機 Ollama／OpenAI Responses API，依供應商管理對話格式
 ├── rag/               匯入與搜尋
 │   ├── ingest.py        抓 README、清理、切片、向量化 → data/index.json
 │   ├── search.py        語意搜尋與分數門檻
@@ -121,21 +132,25 @@ yeega-studio-agent/
 
 ## 本機執行
 
-需要 Python 3 與 [Ollama](https://ollama.com)：
+```
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env              # 填入 OPENAI_API_KEY；.env 不會上傳
+```
+
+供應商用 `.env` 切換：`LLM_PROVIDER`、`EMBED_PROVIDER` 填 `openai` 或 `ollama`。
+用本機模型時需要 [Ollama](https://ollama.com)，並先下載模型：
 
 ```
 ollama pull qwen3:4b-instruct
 ollama pull qwen3-embedding:0.6b
-
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
 ```
 
 在專案最外層執行：
 
 ```
-python -m rag.ingest              # 建立搜尋資料 data/index.json
+python -m rag.ingest              # 建立搜尋資料 data/index-<embedding 模型>.json
 python -m eval.run_eval           # 執行評估
 python -m fastapi dev app/main.py # 啟動 API 與聊天頁 → http://127.0.0.1:8000
 ```
