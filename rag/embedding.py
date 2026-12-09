@@ -1,29 +1,44 @@
-# embedding：把文字轉成座標（一串數字），再算兩段文字的意思有多接近
-import requests  # 網路工具，用來把文字送去給 Ollama
+"""embedding：把文字轉成向量（一串數字），並計算兩段文字的意思有多接近。
+
+目前使用本機 Ollama；模型與網址可用環境變數切換：
+    OLLAMA_URL   預設 http://localhost:11434
+    EMBED_MODEL  預設 qwen3-embedding:0.6b
+"""
+import os
+
+import requests
+
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
+EMBED_MODEL = os.environ.get("EMBED_MODEL", "qwen3-embedding:0.6b")
+
+
+def embed_many(texts):
+    """一次把多段文字轉成向量，回傳的順序與輸入相同。"""
+    payload = {"model": EMBED_MODEL, "input": texts}
+    response = requests.post(f"{OLLAMA_URL}/api/embed", json=payload, timeout=120)
+    response.raise_for_status()  # 4xx／5xx 直接報錯，不要默默回傳空結果
+    vectors = response.json()["embeddings"]
+    if len(vectors) != len(texts):
+        raise RuntimeError(f"送出 {len(texts)} 段文字，只拿回 {len(vectors)} 個向量")
+    return vectors
+
 
 def embed(text):
-    """把一段文字送到 Ollama 的翻譯座標櫃台，拿回 1024 個數字（這段文字的座標）。"""
-    url = "http://localhost:11434/api/embed"  # 翻譯座標櫃台（不是聊天的 /api/chat）
-    payload ={                                 # 交給櫃台的單子
-        "model" : "qwen3-embedding:0.6b",      # 找 embedding 模型處理（不會聊天，只會轉座標）
-        "input" : text,                        # 要轉換的文字；"input" 是官方規定的欄位名稱
-    }
-    response = requests.post(url, json=payload, timeout=60)  # 用 post「交」單子，最多等 60 秒
-    data = response.json()                     # 把回傳的 JSON 轉成字典
-    return data["embeddings"][0]               # 座標放在 embeddings 裡；只送一段，拿第 1 串
+    """把一段文字轉成向量。"""
+    return embed_many([text])[0]
+
 
 def similarity(a, b):
-    """算兩組座標有多像：一對一相乘再加總，越接近 1 越像。
-    Ollama 回傳的座標長度已經整理成 1，所以這樣算就等於餘弦相似度。"""
-    total = 0                     # 計分板，從 0 開始
-    for x, y in zip(a, b):        # zip 把兩串數字一對一配對，一次拿一對
-        total = total + x * y     # 同方向相乘是正的（加分），反方向是負的（扣分）
-    return total                  # 交出總分
+    """兩個向量一對一相乘再加總。
+    Ollama /api/embed 回傳的向量已經 L2 正規化（長度為 1），所以這個值就等於餘弦相似度。"""
+    return sum(x * y for x, y in zip(a, b))
 
-# ---- 測試：意思接近的那組分數應該比較高 ----
-# 注意：別的檔案 import 這個檔案時，下面這幾行也會跟著執行（之後要整理）
-q = embed("會自動寄信通知的流程")                    # 假裝是訪客的問題
-a = embed("成功時寄出確認信、有錯誤時寄出錯誤通知")  # Power Automate 雲端流程的說明（應該很像）
-b = embed("模擬電競比賽的選角禁角流程")              # LOL BP Simulator 的說明（應該不像）
-print("寄信 vs 確認信通知：", similarity(q, a))
-print("寄信 vs 電競選角：", similarity(q, b))
+
+if __name__ == "__main__":
+    # 直接執行時才跑的測試：python3 -m rag.embedding
+    q = embed("會自動寄信通知的流程")
+    a = embed("成功時寄出確認信、有錯誤時寄出錯誤通知")
+    b = embed("模擬電競比賽的選角禁角流程")
+    print(f"向量長度：{len(q)}")
+    print(f"寄信 vs 確認信通知：{similarity(q, a):.3f}")
+    print(f"寄信 vs 電競選角：  {similarity(q, b):.3f}")
