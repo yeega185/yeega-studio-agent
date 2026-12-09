@@ -1,0 +1,13 @@
+// Cloudflare Worker 設定：api.yeegastudio.com → Cloud Run
+// 部署：在 worker/ 資料夾執行 npx wrangler@latest deploy
+{
+  "name": "yeega-agent-proxy",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  // 只用自己的網域，不開 workers.dev 預設網址與預覽網址
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "api.yeegastudio.com", "custom_domain": true }
+  ]
+}

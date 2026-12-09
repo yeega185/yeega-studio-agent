@@ -12,6 +12,8 @@ __pycache__/
 # 不需要部署的內容
 # 聊天頁只放在 yeegastudio.com，Cloud Run 只提供 API
 web/
+# Worker 部署在 Cloudflare，不放進 Cloud Run
+worker/
 notes/
 practice/
 eval/

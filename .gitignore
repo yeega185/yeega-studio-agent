@@ -10,6 +10,11 @@ __pycache__/
 .env.*
 !.env.example
 
+# Cloudflare Worker 的本機機密與暫存
+worker/.dev.vars*
+worker/.wrangler/
+worker/node_modules/
+
 # Mac 系統檔
 .DS_Store
 
