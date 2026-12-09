@@ -72,7 +72,8 @@ class OpenAIChat:
     def __init__(self, system, user):
         from openai import OpenAI  # 只有用 OpenAI 時才需要這個套件
 
-        self.client = OpenAI(timeout=TIMEOUT_SECONDS)
+        api_key = os.environ.get("OPENAI_API_KEY", "").strip()  # 去掉貼上時可能多帶的換行或空白
+        self.client = OpenAI(api_key=api_key, timeout=TIMEOUT_SECONDS)
         self.instructions = system
         self.items = [{"role": "user", "content": user}]
         self._count = 0

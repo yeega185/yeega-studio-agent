@@ -23,7 +23,8 @@ def embed_many(texts):
     if EMBED_PROVIDER == "openai":
         from openai import OpenAI
 
-        response = OpenAI(timeout=60).embeddings.create(model=EMBED_MODEL, input=texts)
+        api_key = os.environ.get("OPENAI_API_KEY", "").strip()  # 去掉貼上時可能多帶的換行或空白
+        response = OpenAI(api_key=api_key, timeout=60).embeddings.create(model=EMBED_MODEL, input=texts)
         vectors = [item.embedding for item in sorted(response.data, key=lambda d: d.index)]
     elif EMBED_PROVIDER == "ollama":
         payload = {"model": EMBED_MODEL, "input": texts}
